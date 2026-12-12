@@ -1,4 +1,28 @@
+# Secretos: JAMÁS al repositorio
 .env
-*.task
-*.jpg
+*.pem
+*.key
+
+# Datos de usuarios y base de datos
+data/
 usuarios/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+
+# Biometría y temporales del proyecto original
+*.jpg
+*.jpeg
+*.task
+temp_*.jpg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Editor
+.vscode/
+.idea/
