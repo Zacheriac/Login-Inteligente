@@ -13,7 +13,7 @@ tiene un parámetro para él.
 import re
 import uuid
 
-from app import crypto, db, politicas
+from app import crypto, db, politicas, validadores
 
 RE_USERNAME = re.compile(r"^[A-Za-z0-9_]{3,30}$")
 RE_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -34,7 +34,14 @@ def _solo_digitos(valor: str) -> str:
     return re.sub(r"[\s-]", "", valor)
 
 
-def _contexto(campo: str, user_id: str) -> str:
+def evaluar_password(password: str, username: str, nombre: str, email: str,
+                     dni: str, telefono: str) -> dict:
+    """Mide la contraseña teniendo en cuenta los datos personales del propio usuario."""
+    personales = [username, *username.split("_"), *nombre.split(), email.split("@")[0], dni, telefono]
+    return politicas.evaluar_fortaleza(password, personales)
+
+
+def contexto_cifrado(campo: str, user_id: str) -> str:
     """Amarra cada dato cifrado a su campo y a su dueño (ver crypto.cifrar)."""
     return f"usuarios.{campo}:{user_id}"
 
@@ -60,23 +67,30 @@ def registrar_usuario(
     tarjeta = _solo_digitos(tarjeta)
 
     # 1) Validar todo ANTES de hacer trabajo caro (Argon2 es lento a propósito).
+    #    Ojo: en Python, \d acepta dígitos de OTROS alfabetos (٣, ３...). Usamos
+    #    [0-9] para aceptar solo dígitos ASCII.
     if not RE_USERNAME.match(username):
         raise ErrorValidacion("Usuario: 3 a 30 letras, números o guion bajo.")
     if not 2 <= len(nombre) <= 100:
         raise ErrorValidacion("Nombre: entre 2 y 100 caracteres.")
     if len(email) > 254 or not RE_EMAIL.match(email):
         raise ErrorValidacion("Correo electrónico no válido.")
-    if not re.fullmatch(r"\d{9}", telefono):
-        raise ErrorValidacion("Teléfono: 9 dígitos.")
-    if not re.fullmatch(r"\d{8}", dni):
+    if not re.fullmatch(r"9[0-9]{8}", telefono):
+        raise ErrorValidacion("Celular: 9 dígitos que empiezan con 9 (Perú).")
+    if not re.fullmatch(r"[0-9]{8}", dni):
         raise ErrorValidacion("DNI: 8 dígitos.")
-    if not re.fullmatch(r"\d{13,19}", tarjeta):
-        raise ErrorValidacion("Tarjeta: entre 13 y 19 dígitos.")
-    # (Fase 2: aquí también validaremos el algoritmo de Luhn, con tu ejercicio.)
+    if not re.fullmatch(r"[0-9]{16}", tarjeta) or not validadores.validar_luhn(tarjeta):
+        raise ErrorValidacion("Tarjeta: 16 dígitos válidos.")
 
     problemas = politicas.validar_password(password, username)
     if problemas:
         raise PasswordDebilError(problemas)
+    # Pasó las reglas duras; ahora el medidor. Solo el nivel "débil" bloquea el registro.
+    fortaleza = evaluar_password(password, username, nombre, email, dni, telefono)
+    if fortaleza["nivel"] == "debil":
+        raise PasswordDebilError(
+            ["Contraseña débil: es fácil de adivinar.", *fortaleza["sugerencias"]]
+        )
 
     # 2) Proteger. El id se genera aquí para poder usarlo como contexto del cifrado.
     uid = str(uuid.uuid4())
@@ -84,14 +98,14 @@ def registrar_usuario(
         "id": uid,
         "username": username,
         "password_hash": crypto.hashear_password(password),
-        "nombre_enc": crypto.cifrar(nombre, _contexto("nombre", uid)),
-        "email_enc": crypto.cifrar(email, _contexto("email", uid)),
-        "telefono_enc": crypto.cifrar(telefono, _contexto("telefono", uid)),
-        "dni_enc": crypto.cifrar(dni, _contexto("dni", uid)),
-        "tarjeta_enc": crypto.cifrar(tarjeta, _contexto("tarjeta", uid)),
+        "nombre_enc": crypto.cifrar(nombre, contexto_cifrado("nombre", uid)),
+        "email_enc": crypto.cifrar(email, contexto_cifrado("email", uid)),
+        "telefono_enc": crypto.cifrar(telefono, contexto_cifrado("telefono", uid)),
+        "dni_enc": crypto.cifrar(dni, contexto_cifrado("dni", uid)),
+        "tarjeta_enc": crypto.cifrar(tarjeta, contexto_cifrado("tarjeta", uid)),
         # Los últimos 4 dígitos van cifrados aparte: así el panel puede mostrar
         # "**** 1111" SIN tener que descifrar el número completo de la tarjeta.
-        "tarjeta_ult4_enc": crypto.cifrar(tarjeta[-4:], _contexto("tarjeta_ult4", uid)),
+        "tarjeta_ult4_enc": crypto.cifrar(tarjeta[-4:], contexto_cifrado("tarjeta_ult4", uid)),
         "email_idx": crypto.indice_ciego(email),
         "dni_idx": crypto.indice_ciego(dni),
     })
@@ -122,7 +136,7 @@ def ver_usuario(user_id: str, completo: bool = False) -> dict | None:
         return None
 
     def leer(campo: str) -> str:
-        return crypto.descifrar(fila[f"{campo}_enc"], _contexto(campo, user_id))
+        return crypto.descifrar(fila[f"{campo}_enc"], contexto_cifrado(campo, user_id))
 
     nombre, email = leer("nombre"), leer("email")
     telefono, dni = leer("telefono"), leer("dni")

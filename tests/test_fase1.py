@@ -19,7 +19,7 @@ def registrar(**cambios):
     return usuarios.registrar_usuario(**{**DATOS, **cambios})
 
 
-# ── Contraseñas con hashes distintos──────────────────────────────────────────────
+# ── Contraseñas ──────────────────────────────────────────────
 def test_hash_usa_argon2id_y_sal_distinta():
     h1 = crypto.hashear_password("mi-clave-larga-123")
     h2 = crypto.hashear_password("mi-clave-larga-123")
@@ -37,9 +37,10 @@ def test_verificar_password():
 def test_politica_de_passwords():
     assert politicas.validar_password("Una-clave-larga-y-unica-2026", "ana") == []
     assert politicas.validar_password("hola-ana_test-123456", "ana_test")  # contiene el usuario
-    corta = politicas.validar_password("corta1")
-    assert any("12 caracteres" in p for p in corta)
-    assert politicas.validar_password("contraseña1234")  # común
+    corta = politicas.validar_password("Ab1")
+    assert any(str(politicas.LARGO_MINIMO) in p for p in corta)  # lee el mínimo de la política
+    for comun in ("12345678", "password1", "Contraseña", "QWERTYUIOP", "contraseña1234"):
+        assert politicas.validar_password(comun), comun          # comunes, de 8 a 14 caracteres
     assert politicas.validar_password("xxxxxxxxxxxxxxxx")  # repetitiva
 
 
