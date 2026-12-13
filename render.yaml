@@ -1,0 +1,28 @@
+# Blueprint de Render. Los secretos NO van aquí: se escriben en el panel (sync: false).
+services:
+  - type: web
+    name: login-inteligente
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn app.api:api --host 0.0.0.0 --port $PORT
+    healthCheckPath: /salud
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: ENTORNO
+        value: produccion
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: PROXIES_CONFIABLES
+        value: "1"
+      - key: CLAVE_CIFRADO
+        sync: false
+      - key: CLAVE_INDICES
+        sync: false
+      - key: WEBAUTHN_RP_ID
+        sync: false
+      - key: WEBAUTHN_ORIGIN
+        sync: false
+      - key: ADMIN_INICIAL
+        sync: false
